@@ -5,6 +5,7 @@
 \usepackage{xcolor}
 \usepackage{booktabs}
 \usepackage{array}
+\usepackage{tabularx}
 
 \usepackage{setspace}
 \setstretch{1.5} % 设置全局行距为1.5倍
@@ -118,6 +119,9 @@
     \centering
     \caption{一维多层声子晶体两相组元材料的弹性物理参数}
     \label{tab:materials}
+    \small
+    \setlength{\tabcolsep}{5pt}
+    \resizebox{\textwidth}{!}{%
     \begin{tabular}{cccccc}
         \toprule
         材料名称 & 编码 $s_j$ & 密度 $\rho$ ($\mathrm{kg/m^3}$) & 纵波波速 $c_L$ ($\mathrm{m/s}$) & 纵波模量 $C_{11}$ ($\mathrm{GPa}$) & 声阻抗 $Z$ ($\mathrm{MPa\cdot s/m}$) \\
@@ -125,7 +129,8 @@
         环氧树脂 (Epoxy) & 0 & 1180 & 2540 & 7.61 & 3.00 \\
         钢 (Steel) & 1 & 7800 & 5940 & 275.21 & 46.33 \\
         \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
 \end{table}
 
 如图~\ref{fig:physical_model} 所示，设定晶格常数 $a = 20\ \mathrm{mm}$，将每个周期单胞沿 $x$ 方向均匀划分为 $M = 20$ 个等厚子层（单层厚度 $h = a / M = 1.0\ \mathrm{mm}$）。由此，任意一维多层单胞均可唯一表示为一个长度为 20 的二值向量 $\mathbf{s} = (s_1, s_2, \dots, s_{20}) \in \{0, 1\}^{20}$，总组合空间规模为 $2^{20} = 1{,}048{,}576$。需要特别指出的是，在无限周期边界条件下，对单胞编码施加任意循环移位 $\mathcal{C}_r(\mathbf{s}) = (s_{1+r}, \dots, s_{20}, s_1, \dots, s_r)$ 仅等价于空间坐标原点的平移；而施加空间镜像反演 $\mathcal{R}(\mathbf{s}) = (s_{20}, s_{19}, \dots, s_1)$ 依据弹性波互易原理亦不改变其色散特征。这两类变换共同构成阶数为 $2M = 40$ 的二面体群 $D_{20}$，即同一物理晶体最多可对应 40 种不同的二值编码。这一内禀物理对称性既是第~\ref{sec:methods} 节构建零泄露数据集与对称性神经网络的理论基石，也是直接逆向网络发生“一对多”映射坍缩的根本物理成因。
@@ -224,7 +229,8 @@
     \centering
     \caption{实验软件环境与深度学习训练超参数配置}
     \label{tab:hyperparams}
-    \begin{tabular}{ll}
+    \small
+    \begin{tabularx}{\textwidth}{lX}
         \toprule
         配置项 & 参数设定 \\
         \midrule
@@ -235,7 +241,7 @@
         Surrogate-GA / Tandem+GA & 种群 $P=128$, 精英 $16$, 变异率 $0.08$; 代数 $45$ (冷启动) / $30$ (热启动) \\
         定制目标工程优化 (GA) & 种群 $P=512$, 代数 $60$, 目标频带覆盖奖赏与带外阻带惩罚联合目标 \\
         \bottomrule
-    \end{tabular}
+    \end{tabularx}
 \end{table}
 
 \section{分析结果与讨论}
@@ -259,6 +265,9 @@
     \centering
     \caption{平面波展开法（PWE）不同截断阶数相对 TMM 精确解的收敛误差与耗时对比（经典二元晶胞）}
     \label{tab:pwe_vs_tmm}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \resizebox{\textwidth}{!}{%
     \begin{tabular}{ccccccc}
         \toprule
         方法 / 截断阶数 & 平面波数 $N_{\mathrm{pw}}$ & 第一带隙 (kHz) & 下界误差 (\%) & 上界误差 (\%) & 带宽误差 (\%) & 耗时 (ms) \\
@@ -272,7 +281,8 @@
         PWE ($N_G=40$) & 81  & $[30.79,\ 125.11]$ & 0.79  & 1.70  & 1.99  & 24.23 \\
         PWE ($N_G=60$) & 121 & $[30.71,\ 124.41]$ & 0.53  & 1.13  & 1.33  & 51.52 \\
         \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
 \end{table}
 
 \begin{figure}[htbp]
@@ -304,6 +314,9 @@
     \centering
     \caption{四种正向代理模型在 1{,}200 组独立测试集上的精度、对称不变性与推理耗时对比}
     \label{tab:forward_ablation}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \resizebox{\textwidth}{!}{%
     \begin{tabular}{lccccccc}
         \toprule
         模型架构 & 参数量 & 衰减谱 $R^2$ & MAE & RMSE & 带隙 IoU & 循环平移误差 & 推理耗时 (ms/1k) \\
@@ -313,7 +326,8 @@
         CNN-Circular  & 446{,}080 & 0.9927 & 0.0832 & 0.1605 & \textbf{0.8995} & $1.19\times 10^{-7}$ & 1.84 \\
         CNN-Dihedral  & 446{,}080 & \textbf{0.9933} & \textbf{0.0795} & \textbf{0.1540} & 0.8961 & $\mathbf{1.12\times 10^{-7}}$ & 3.56 \\
         \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
 \end{table}
 
 \begin{figure}[htbp]
@@ -336,6 +350,9 @@
     \centering
     \caption{四种逆向设计方法在 200 组独立测试目标上的精确 TMM 物理回代验证结果}
     \label{tab:inverse_comp}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \resizebox{\textwidth}{!}{%
     \begin{tabular}{lccccc}
         \toprule
         逆向设计方法 & 回代 $R^2$ & 回代 MAE & 回代 RMSE & 回代带隙 IoU & 单目标耗时 (ms) \\
@@ -345,7 +362,8 @@
         Surrogate-GA（代理遗传算法）   & 0.9820 & \textbf{0.1013} & 0.2521 & 0.9368 & 28.83 \\
         Tandem+GA（串联热启动混合）    & \textbf{0.9823} & 0.1037 & \textbf{0.2502} & \textbf{0.9397} & 19.29 \\
         \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
 \end{table}
 
 \begin{figure}[htbp]
@@ -363,6 +381,9 @@
     \centering
     \caption{三类定制工程目标带隙的逆向设计构型与精确 TMM / 有限周期透射谱验证结果}
     \label{tab:custom_cases}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \resizebox{\textwidth}{!}{%
     \begin{tabular}{llccc}
         \toprule
         设计案例 & 反演最优单胞编码 $\hat{\mathbf{s}}$（钢占比） & 目标覆盖率 & $N=10$ 目标区均值 & 耗时 (ms) \\
@@ -371,7 +392,8 @@
         Case 2: $[135, 185]\ \mathrm{kHz}$ & \texttt{10000001000000101010} (25\%) & 100.0\% & $-150.5\ \mathrm{dB}$ & 165.2 \\
         Case 3: $[50, 85]\cup[150, 185]$ & \texttt{11111111111110101001} (80\%) & 100.0\% & $-147.4\ \mathrm{dB}$ & 166.8 \\
         \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
 \end{table}
 
 \begin{figure}[htbp]
