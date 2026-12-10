@@ -1,0 +1,18 @@
+{
+  "n_samples": 12000,
+  "M": 20,
+  "n_freqs": 128,
+  "f_min_khz": 1.0,
+  "f_max_khz": 250.0,
+  "lattice_a_m": 0.02,
+  "n_train": 9600,
+  "n_val": 1200,
+  "n_test": 1200,
+  "mean_gap_ratio": 0.6600549221038818,
+  "max_gap_ratio": 0.8363447785377502,
+  "mean_widest_width_khz": 78.84247589111328,
+  "max_widest_width_khz": 187.8209991455078,
+  "mean_attenuation": 1.7378525733947754,
+  "max_attenuation": 9.085975646972656,
+  "generation_time_sec": 0.9579157000407577
+}

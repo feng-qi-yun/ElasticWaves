@@ -1,0 +1,411 @@
+%!TeX program = xelatex
+\documentclass[12pt,hyperref,a4paper,UTF8]{ctexart}
+\usepackage{NUAAReport}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+
+\usepackage{setspace}
+\setstretch{1.5} % 设置全局行距为1.5倍
+
+\usepackage{enumitem}
+\setlist[itemize]{itemsep=0pt, parsep=0pt}
+
+\setmainfont{Times New Roman} % 英文正文为Times New Roman
+
+% Windows 下 SimHei 无粗体字重，用伪粗体补齐，避免 \heiti\textbf 回退
+\setCJKfamilyfont{zhhei}{SimHei}[AutoFakeBold=2]
+
+% 减少因不可断行的长命令造成的行溢出
+\setlength{\emergencystretch}{3em}
+
+% 更新页眉标题
+\fancyhead[C]{\fangsong 基于传递矩阵法与深度学习的一维多层声子晶体带隙正演与逆向设计}
+
+% 封面页设置
+{
+    \title{
+        \vspace{0.3cm}
+        \heiti \Huge \textbf{{《弹性波漫谈》课程论文}} \par
+        \vspace{0.8cm}
+        \heiti \Large {\underline{基于传递矩阵法与深度学习的一维多层声子晶体}} \par
+        \vspace{0.35cm}
+        \heiti \Large {\underline{弹性波带隙正演计算与逆向设计}}
+        \vspace{1.2cm}
+    }
+
+    \author{
+        \vspace{0.5cm}
+        \kaishu\Large 学院\ \dlmu[9cm]{人工智能学院} \\
+        \vspace{0.5cm}
+        \kaishu\Large 专业\ \dlmu[9cm]{人工智能} \\
+        \vspace{0.5cm}
+        \kaishu\Large 班级\ \dlmu[9cm]{2426001} \\
+        \vspace{0.5cm}
+        \kaishu\Large 学号\ \dlmu[9cm]{242600101} \qquad \\
+        \vspace{0.5cm}
+        \kaishu\Large 姓名\ \dlmu[9cm]{张石彬} \qquad \\
+    }
+
+    \date{\today}
+}
+
+\begin{document}
+
+%%-----------------------封面--------------------%%
+\pagestyle{empty}
+\cover
+
+%%-----------------------摘要--------------------%%
+\begin{abstract}
+针对多层声子晶体弹性波带隙分析计算代价高及按需逆向设计存在“一对多”非唯一性难题的问题，本文提出一种融合精确传递矩阵法（TMM）与物理对称性深度学习的一维多层声子晶体正演与逆向设计框架。首先构建向量化 TMM、有限周期透射谱及平面波展开法（PWE）求解器开展物理验证与截断误差对比；其次利用周期平移与镜像反演的 $D_{20}$ 二面体对称性构建 12{,}000 组零泄露数据集，提出嵌入循环填充与宇称对称的一维残差卷积代理网络（CNN-Dihedral）；最后提出串联网络热启动代理遗传算法（Tandem+GA）的逆向设计框架。结果表明：CNN-Dihedral 测试集衰减谱 $R^2$ 达 0.9933、循环平移误差低至 $1.12\times 10^{-7}$；Tandem+GA 在 200 组测试目标的精确 TMM 回代验证中将带隙 IoU 提升至 0.9397，并在低频、高频及双带隙三类定制工程目标上均实现 100\% 带隙覆盖与低于 $-147\ \mathrm{dB}$ 的十周期透射衰减。
+
+\vspace{0.5em}
+\noindent\textbf{关键词：} 声子晶体；弹性波带隙；传递矩阵法；物理对称性神经网络；逆向设计
+\end{abstract}
+
+\thispagestyle{empty}
+
+%%-----------------------正文--------------------%%
+\newpage
+\pagestyle{fancy}
+\setcounter{page}{1}
+
+\section{引言}
+
+弹性波在非均匀与周期性固体介质中的传播规律，是固体力学、声学工程与航空航天结构减振降噪领域的核心科学问题\cite{achenbach1973wave,graff1975wave}。受固体物理中电子能带理论与光子晶体概念的启发，Sigalas 与 Economou\cite{sigalas1992elastic} 以及 Kushwaha 等\cite{kushwaha1993acoustic} 于 20 世纪 90 年代初相继提出了声子晶体（Phononic Crystals, PnCs）的概念。声子晶体是由两种或多种弹性常数和质量密度存在显著差异的材料按空间周期性排列而成的人工复合结构，其最显著的物理特征是存在弹性波带隙（Bandgap）——位于带隙频率范围内的弹性波将被强烈衰减而无法在结构中持续传播\cite{brillouin1953wave,wen2009phononic}。此后，Liu 等\cite{liu2000locally} 发现的局域共振机理进一步打破了传统 Bragg 散射带隙受晶格尺寸限制的瓶颈，推动声子晶体与弹性超材料在航空航天结构减振、精密仪器隔振、超声滤波与无损检测波导调控等方向获得广泛关注\cite{maldovan2013sound,hussein2014dynamics}。
+
+在声子晶体弹性波带隙的理论与数值计算方面，学者们发展了传递矩阵法（Transfer Matrix Method, TMM）\cite{thomson1950transmission,haskell1953dispersion}、平面波展开法（Plane Wave Expansion, PWE）\cite{kushwaha1993acoustic,cao2004convergence}、多重散射法与有限元法（FEM）等经典工具。其中，TMM 对于一维层状周期介质能够基于连续性边界条件给出精确的解析色散关系与有限周期透射响应；而 PWE 通过对周期密度与弹性模量进行傅里叶级数截断展开，将其转化为广义本征值问题，但当组元材料声阻抗差异较大时，界面处的阶跃不连续性会诱发严重的 Gibbs 现象，导致需要极高截断阶数才能收敛\cite{cao2004convergence}。另一方面，在工程应用中往往需要根据特定频段（如航空发动机叶片激励频率或超声换能器工作频带）按需定制单胞构型，即弹性波带隙的\textbf{逆向设计（Inverse Design）}问题。传统逆向设计主要依赖遗传算法（GA）等启发式进化优化与拓扑优化\cite{goldberg1989genetic,hussein2006multiobjective}，在每次迭代中均需反复调用物理求解器，面对高维组合设计空间时计算开销极大。
+
+近年来，深度学习为声子晶体与弹性超材料的正演加速与逆向设计带来了范式变革\cite{liu2019deep,li2020designing,liu2023deep,donda2025machine}。在正向代理建模方面，研究者广泛采用多层感知机（MLP）或卷积神经网络（CNN）拟合结构参数到带隙或透射谱的非线性映射，并开始探索将物理先验嵌入网络结构以提升泛化能力与小样本数据效率\cite{wang2023embedding,kudela2023deep}。在逆向设计方面，由于多个不同的周期单胞构型可能产生完全相同或高度相近的带隙特性，直接训练“目标谱 $\to$ 结构参数”的神经网络极易遭遇\textbf{“一对多”非唯一性映射坍缩}问题\cite{liu2018training,lee2023deep}。为此，Liu 等\cite{liu2018training} 提出的串联神经网络（Tandem Neural Network）、Han 等\cite{han2022deep} 提出的生成对抗网络与周期有限元耦合框架，以及 Lee 等\cite{lee2023deep}、Wan 等\cite{wan2025deep} 发展的条件变分自编码器与代理辅助生成模型，均在特定声子晶体逆向设计任务中取得了显著进展。
+
+然而，现有面向一维多层声子晶体的深度学习研究仍存在三方面值得深入剖析的不足：（1）大多数工作忽略了周期结构在循环平移与空间镜像反演下色散关系严格不变的二面体群对称性（Dihedral Symmetry），不仅在数据划分时容易发生“同构结构跨集泄露”，也未将该对称性显式编码至网络架构中；（2）对于离散二值材料编码的逆向设计，单一串联网络在二值化截断后仍存在不可忽略的物理误差，而纯遗传算法在无先验初始化时收敛代数较多；（3）缺乏将经典物理方法（TMM、PWE、有限周期透射谱）与多类 AI 逆向设计框架置于同一基准下进行精确物理回代验证与误差溯源的系统研究。
+
+针对上述问题，本文以钢/环氧树脂一维 20 子层周期声子晶体为研究对象，完成了以下工作：
+\begin{enumerate}
+    \item 自主编程实现了向量化 TMM 精确求解器、有限周期透射谱求解器及 PWE 广义本征值求解器，通过均匀介质极限、矩阵幺模性（$\det\mathbf{T}=1$）与多周期透射衰减验证了物理模型的严密性，并定量剖析了 PWE 截断阶数与计算耗时之间的误差权衡；
+    \item 严格依据一维周期结构的 $D_{20}$ 二面体对称群完成规范代表元去重，构建了 12{,}000 组物理严格独立且零泄露的声子晶体衰减谱数据集，并提出融合循环填充与宇称对称化的一维残差卷积代理网络 \texttt{CNN-Dihedral}，系统开展了架构对称性消融与训练样本规模敏感性实验；
+    \item 对比评估了直接逆向网络、直通估计器串联网络（\texttt{Tandem-STE}）、代理遗传算法（\texttt{Surrogate-GA}）及串联热启动混合框架（\texttt{Tandem+GA}）在 200 组独立测试目标与 3 类定制工程带隙任务上的精确 TMM 物理回代精度与误差来源。
+\end{enumerate}
+
+\section{问题介绍与物理模型}
+
+\subsection{一维周期弹性介质中的纵波控制方程}
+
+考虑一维无限长层状周期弹性体，弹性纵波（P 波）沿垂直于层间界面的 $x$ 方向传播。忽略体力与材料阻尼，在一维单轴应变假设下，质点纵向位移场 $u(x, t)$ 满足线性弹性波动方程\cite{achenbach1973wave,graff1975wave}：
+\begin{equation}
+    \frac{\partial}{\partial x}\left[ C(x) \frac{\partial u(x, t)}{\partial x} \right] = \rho(x) \frac{\partial^2 u(x, t)}{\partial t^2},
+    \label{eq:wave_time}
+\end{equation}
+其中，$\rho(x)$ 为质量密度，$C(x) = \lambda(x) + 2\mu(x) = \rho(x) c_L^2(x)$ 为纵波弹性模量（$\lambda, \mu$ 为 Lam\'e 常数，$c_L$ 为纵波波速）。对于角频率为 $\omega = 2\pi f$ 的简谐波，令 $u(x, t) = u(x)\mathrm{e}^{-\mathrm{i}\omega t}$，式~\eqref{eq:wave_time} 化为频域 Helmholtz 型控制方程：
+\begin{equation}
+    \frac{\mathrm{d}}{\mathrm{d}x}\left[ C(x) \frac{\mathrm{d}u(x)}{\mathrm{d}x} \right] + \rho(x)\omega^2 u(x) = 0,
+    \label{eq:wave_freq}
+\end{equation}
+对应的法向正应力为 $\sigma(x) = C(x)\frac{\mathrm{d}u(x)}{\mathrm{d}x}$。由于结构具有空间周期性，材料参数满足 $\rho(x + a) = \rho(x)$ 与 $C(x + a) = C(x)$，其中 $a$ 为单胞晶格常数。根据 Floquet-Bloch 定理\cite{brillouin1953wave}，周期介质中的本征波场可表示为调幅平面波形式：
+\begin{equation}
+    u(x) = \tilde{u}(x)\,\mathrm{e}^{\mathrm{i} k_B x}, \qquad \tilde{u}(x + a) = \tilde{u}(x),
+    \label{eq:bloch}
+\end{equation}
+式~\eqref{eq:bloch} 中 $k_B$ 为 Bloch 波数。当 $k_B$ 为纯实数时，弹性波无衰减传播，对应\textbf{通带（Passband）}；当 $k_B = \frac{n\pi}{a} + \mathrm{i}\alpha(\omega)$（$\alpha(\omega) > 0$）具有非零虚部时，波幅沿传播方向按 $\mathrm{e}^{-\alpha(\omega)x}$ 呈指数衰减，对应由周期界面多重反射相消干涉形成的 \textbf{Bragg 散射带隙（Bandgap）}。
+
+\subsection{一维多层声子晶体单胞参数化与对称性}
+
+为构造兼具物理代表性与足够设计自由度的研究对象，本文选取声子晶体领域经典的钢（Steel）/ 环氧树脂（Epoxy）两相高阻抗比固-固组合\cite{wen2009phononic}，其弹性材料参数列于表~\ref{tab:materials}。两相材料的特征声阻抗 $Z = \rho c_L$ 之比达到 $Z_{\mathrm{Steel}} / Z_{\mathrm{Epoxy}} \approx 15.46$，能够在超声频段（$1\text{--}250\ \mathrm{kHz}$）激发出显著且宽广的 Bragg 带隙。
+
+\begin{table}[htbp]
+    \centering
+    \caption{一维多层声子晶体两相组元材料的弹性物理参数}
+    \label{tab:materials}
+    \begin{tabular}{cccccc}
+        \toprule
+        材料名称 & 编码 $s_j$ & 密度 $\rho$ ($\mathrm{kg/m^3}$) & 纵波波速 $c_L$ ($\mathrm{m/s}$) & 纵波模量 $C_{11}$ ($\mathrm{GPa}$) & 声阻抗 $Z$ ($\mathrm{MPa\cdot s/m}$) \\
+        \midrule
+        环氧树脂 (Epoxy) & 0 & 1180 & 2540 & 7.61 & 3.00 \\
+        钢 (Steel) & 1 & 7800 & 5940 & 275.21 & 46.33 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+如图~\ref{fig:physical_model} 所示，设定晶格常数 $a = 20\ \mathrm{mm}$，将每个周期单胞沿 $x$ 方向均匀划分为 $M = 20$ 个等厚子层（单层厚度 $h = a / M = 1.0\ \mathrm{mm}$）。由此，任意一维多层单胞均可唯一表示为一个长度为 20 的二值向量 $\mathbf{s} = (s_1, s_2, \dots, s_{20}) \in \{0, 1\}^{20}$，总组合空间规模为 $2^{20} = 1{,}048{,}576$。需要特别指出的是，在无限周期边界条件下，对单胞编码施加任意循环移位 $\mathcal{C}_r(\mathbf{s}) = (s_{1+r}, \dots, s_{20}, s_1, \dots, s_r)$ 仅等价于空间坐标原点的平移；而施加空间镜像反演 $\mathcal{R}(\mathbf{s}) = (s_{20}, s_{19}, \dots, s_1)$ 依据弹性波互易原理亦不改变其色散特征。这两类变换共同构成阶数为 $2M = 40$ 的二面体群 $D_{20}$，即同一物理晶体最多可对应 40 种不同的二值编码。这一内禀物理对称性既是第~\ref{sec:methods} 节构建零泄露数据集与对称性神经网络的理论基石，也是直接逆向网络发生“一对多”映射坍缩的根本物理成因。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.95\textwidth]{figures/fig1_physical_model.pdf}
+    \caption{一维 20 子层钢/环氧树脂声子晶体物理模型与二进制结构编码示意图}
+    \label{fig:physical_model}
+\end{figure}
+
+\section{分析方法}
+\label{sec:methods}
+
+\subsection{传递矩阵法（TMM）与有限周期透射谱}
+
+在第 $j$ 个均质子层（厚度 $h_j = h$，波数 $k_j = \omega / c_j$，声阻抗 $Z_j = \rho_j c_j$）内，式~\eqref{eq:wave_freq} 的通解为正反行波的线性叠加 $u(x) = A_j \cos(k_j \xi) + B_j \sin(k_j \xi)$（$\xi \in [0, h_j]$）。结合应力表达式 $\sigma(x) = C_j u'(x)$ 及层间位移与应力的连续性条件，定义状态向量 $\mathbf{v}(x) = [u(x),\ \sigma(x)]^{\mathrm{T}}$，可导出单层传递矩阵 $\mathbf{M}_j(\omega)$\cite{thomson1950transmission,haskell1953dispersion}：
+\begin{equation}
+    \mathbf{v}(x_j) = \mathbf{M}_j(\omega)\mathbf{v}(x_{j-1}), \qquad
+    \mathbf{M}_j(\omega) =
+    \begin{pmatrix}
+        \cos(k_j h_j) & \dfrac{\sin(k_j h_j)}{\omega Z_j} \\[8pt]
+        -\omega Z_j \sin(k_j h_j) & \cos(k_j h_j)
+    \end{pmatrix}.
+    \label{eq:layer_tmm}
+\end{equation}
+由式~\eqref{eq:layer_tmm} 显然有 $\det(\mathbf{M}_j) = \cos^2(k_j h_j) + \sin^2(k_j h_j) \equiv 1$。将单胞内 $M$ 个子层的传递矩阵依次连乘，得到整个单胞的总传递矩阵 $\mathbf{T}(\omega) = \mathbf{M}_M(\omega)\mathbf{M}_{M-1}(\omega)\cdots\mathbf{M}_1(\omega)$，其仍严格满足幺模条件 $\det(\mathbf{T}) = 1$。
+
+由 Floquet-Bloch 周期边界条件 $\mathbf{v}(a) = \mathrm{e}^{\mathrm{i} k_B a}\mathbf{v}(0)$，特征值 $\lambda = \mathrm{e}^{\mathrm{i} k_B a}$ 满足特征方程 $\lambda^2 - \mathrm{Tr}(\mathbf{T})\lambda + 1 = 0$，从而获得一维多层声子晶体的精确色散方程：
+\begin{equation}
+    \cos(k_B a) = \frac{1}{2}\mathrm{Tr}\big(\mathbf{T}(\omega)\big) = \frac{T_{11}(\omega) + T_{22}(\omega)}{2}.
+    \label{eq:bloch_disp}
+\end{equation}
+由于矩阵迹满足循环不变性 $\mathrm{Tr}(\mathbf{A}\mathbf{B}) = \mathrm{Tr}(\mathbf{B}\mathbf{A})$ 及反演不变性，式~\eqref{eq:bloch_disp} 从代数上严格证明了前述 $D_{20}$ 对称性。进一步地，定义无量纲空间衰减常数谱（Attenuation Spectrum）：
+\begin{equation}
+    \alpha(f)\,a = \mathrm{Im}(k_B)\,a = \operatorname{arccosh}\!\left(\max\!\left\{\left|\frac{1}{2}\mathrm{Tr}\big(\mathbf{T}(2\pi f)\big)\right|,\ 1\right\}\right).
+    \label{eq:alpha_spec}
+\end{equation}
+在通带内 $\alpha(f)a \equiv 0$；在带隙内 $\alpha(f)a > 0$，且每经过一个单胞的能量衰减量约为 $8.686\,\alpha(f)a\ \mathrm{dB}$。相较于仅提取“第一带隙起止频率”这类在带隙闭合/分裂处存在跳变的离散标量标签，采用式~\eqref{eq:alpha_spec} 定义的连续非负衰减谱作为神经网络预测目标，能够同时无损表征全频段内的所有带隙位置、宽度与衰减强度，彻底消除标签不连续性。
+
+为独立验证无限周期能带理论在有限尺寸结构中的有效性，考虑将 $N$ 个周期单胞嵌入半无限环氧树脂基体（声阻抗 $Z_0$）中。总传递矩阵为 $\mathbf{T}^{(N)}(\omega) = [\mathbf{T}(\omega)]^N$（采用矩阵快速幂计算）。在左端 $x=0$ 施加单位幅值入射波 $u(0) = 1 + r$、$\sigma(0) = \mathrm{i}\omega Z_0(1 - r)$，右端 $x = Na$ 满足纯透射辐射条件 $u(Na) = t$、$\sigma(Na) = \mathrm{i}\omega Z_0 t$，利用 $(\mathbf{T}^{(N)})^{-1}$ 消去反射系数 $r$ 可解得精确复透射系数：
+\begin{equation}
+    t(\omega) = \frac{2}{\big(T_{11}^{(N)} + T_{22}^{(N)}\big) + \mathrm{i}\!\left(\dfrac{T_{21}^{(N)}}{\omega Z_0} - \omega Z_0 T_{12}^{(N)}\right)},
+    \label{eq:trans}
+\end{equation}
+由式~\eqref{eq:trans}，功率透射率以分贝表示为 $T_{\mathrm{dB}}(f) = 10\log_{10}|t(2\pi f)|^2$。
+
+\subsection{平面波展开法（PWE）对照求解}
+
+作为独立数值基准与误差对比方法，本文同时实现了平面波展开法（PWE）\cite{kushwaha1993acoustic,cao2004convergence}。将周期材料参数与 Bloch 调幅位移按倒格矢 $G_m = \frac{2\pi m}{a}$（$m \in \{-N_G, \dots, N_G\}$，平面波总数 $N_{\mathrm{pw}} = 2N_G + 1$）展开为傅里叶级数：
+\begin{equation}
+    \rho(x) = \sum_{m} \rho_m \mathrm{e}^{\mathrm{i} G_m x}, \qquad
+    C(x) = \sum_{m} C_m \mathrm{e}^{\mathrm{i} G_m x}, \qquad
+    u(x) = \mathrm{e}^{\mathrm{i} k x}\sum_{n} u_n \mathrm{e}^{\mathrm{i} G_n x}.
+    \label{eq:pwe_expand}
+\end{equation}
+对分片常数多层结构，各阶傅里叶系数 $\rho_m, C_m$ 可解析积分求得。将式~\eqref{eq:pwe_expand} 代入式~\eqref{eq:wave_freq}，得到广义 Hermite 本征值问题：
+\begin{equation}
+    \sum_{n=-N_G}^{N_G} (k + G_m)(k + G_n) C_{m-n} u_n = \omega^2 \sum_{n=-N_G}^{N_G} \rho_{m-n} u_n,
+    \label{eq:pwe_eig}
+\end{equation}
+记为 $\mathbf{K}(k)\mathbf{u} = \omega^2 \mathbf{M}\mathbf{u}$。因质量矩阵 $\mathbf{M}$ 严格 Hermite 正定，本文对其执行 Cholesky 分解 $\mathbf{M} = \mathbf{L}\mathbf{L}^{\mathrm{H}}$，将式~\eqref{eq:pwe_eig} 约化为标准 Hermite 本征值问题 $(\mathbf{L}^{-1}\mathbf{K}\mathbf{L}^{-\mathrm{H}})\mathbf{y} = \omega^2 \mathbf{y}$ 并遍历第一不可约 Brillouin 区 $k \in [0, \pi/a]$ 求解能带频率。
+
+\subsection{二面体去重数据集构建}
+
+为避免同构单胞因循环移位或镜像反演同时出现在训练集与测试集中造成虚高评估指标，本文对每个候选构型 $\mathbf{s} \in \{0, 1\}^{20}$ 计算其在 $D_{20}$ 群作用下的字典序最小规范代表元：
+\begin{equation}
+    \operatorname{Canon}(\mathbf{s}) = \min_{g \in D_{20}} g(\mathbf{s}).
+    \label{eq:canon}
+\end{equation}
+基于式~\eqref{eq:canon} 去重准则，采用分层采样策略生成 12{,}000 组规范代表元互不相同的严格独立单胞（包含全部 19 种经典二元单胞、15\% 的 4 块/6 块低界面构型以及覆盖不同钢相填充率的多层随机构型），随后对每个样本施加随机循环移位与随机翻转以消除字典序对齐偏置。利用向量化 TMM 在 $f \in [1, 250]\ \mathrm{kHz}$ 上均匀采样 $F = 128$ 个频点计算精确衰减谱 $\mathbf{y} \in \mathbb{R}_{\ge 0}^{128}$，整个 12{,}000 组数据集在单机上仅耗时 $0.96\ \mathrm{s}$ 即完成生成。数据集按 8:1:1 随机划分为训练集（9{,}600 组）、验证集（1{,}200 组）与测试集（1{,}200 组）。
+
+\subsection{物理对称性正向代理模型}
+
+为了定量揭示物理对称性先验对深度学习代理模型的影响，本文构造并对比了 4 种架构（均采用 Softplus 输出层以严格保证衰减谱非负性 $\hat{\alpha}(f)a \ge 0$）：
+\begin{itemize}
+    \item \textbf{MLP（基准全连接网络）}：3 层隐藏层（宽度 256，GELU 激活），直接以 $\mathbf{s} \in \mathbb{R}^{20}$ 为输入，不含任何空间局部性与周期性先验；
+    \item \textbf{CNN-Zero（零填充一维残差卷积网络）}：由 1 层输入卷积与 4 个一维残差块\cite{he2016deep}（通道数 96，卷积核尺寸 $5, 5, 3, 3$，BatchNorm + GELU）组成，采用常规零填充（Zero Padding）与全局均值/最大池化；
+    \item \textbf{CNN-Circular（循环填充周期残差网络）}：将全部卷积层改为\textbf{循环填充（Circular Padding）}，将单胞首尾相接构成离散圆环，配合全局池化从数学上严格满足循环平移群 $C_{20}$ 不变性\cite{cohen2016group}；
+    \item \textbf{CNN-Dihedral（二面体群对称残差网络）}：在 \texttt{CNN-Circular} 基础上，进一步对输入 $\mathbf{s}$ 与其空间镜像 $\mathcal{R}(\mathbf{s})$ 共享编码器权重并取特征均值 $\mathbf{h}_{\mathrm{sym}}(\mathbf{s}) = \frac{1}{2}[\mathcal{E}(\mathbf{s}) + \mathcal{E}(\mathcal{R}(\mathbf{s}))]$，从而以零额外参数代价严格嵌入完整的 $D_{20}$ 群不变性。
+\end{itemize}
+
+\subsection{多框架逆向设计方法与实验配置}
+
+针对“给定目标衰减谱 $\mathbf{y}^* \in \mathbb{R}^{128}$ 或目标带隙频段 $\Omega_{\mathrm{target}} \subset [1, 250]\ \mathrm{kHz}$，反演满足物理需求的二值单胞构型 $\hat{\mathbf{s}} \in \{0, 1\}^{20}$”这一逆问题，本文系统对比了 4 种逆向设计方法：
+\begin{enumerate}
+    \item \textbf{直接逆向网络（Direct-Inverse）}：以 $\mathbf{y}^*$ 为输入、二值构型 $\mathbf{s}$ 为监督标签，最小化二元交叉熵（BCE）损失。由于 $D_{20}$ 对称性与结构非唯一性，同一目标谱对应多个不同编码，该基线用于显式揭示“一对多”平均坍缩现象；
+    \item \textbf{直通估计器串联网络（Tandem-STE）}：构建逆向生成器 $G_\theta(\mathbf{y}^*)$ 输出 20 维 logits，经由带温度退火（$\tau: 1.5 \to 0.3$）的直通估计器（Straight-Through Estimator, STE）\cite{bengio2013estimating}二值化为 $\hat{\mathbf{s}} \in \{0, 1\}^{20}$，送入权重冻结的预训练高精度代理模型 $F_{\phi^*}$（\texttt{CNN-Dihedral}），仅最小化重构谱均方误差 $\mathcal{L}_{\mathrm{tandem}} = \|F_{\phi^*}(\hat{\mathbf{s}}) - \mathbf{y}^*\|_2^2$\cite{liu2018training}，彻底绕开结构空间的非唯一性矛盾；
+    \item \textbf{代理辅助遗传算法（Surrogate-GA）}：将遗传算法中的适应度评估由传统物理求解替换为 GPU 批量并行的 \texttt{CNN-Dihedral} 代理推理（种群规模 $P = 128$，迭代 45 代，精英保留比例 12.5\%，均匀交叉，变异率 0.08），在离散构型空间内高效搜索全局最优解；
+    \item \textbf{串联热启动混合框架（Tandem+GA）}：先由 \texttt{Tandem-STE} 在亚毫秒内生成高质量初始构型及其邻域扰动注入初始种群，再利用 \texttt{Surrogate-GA} 仅迭代 30 代进行离散精调，兼顾推理速度与物理设计精度。
+\end{enumerate}
+
+所有深度学习实验均基于 Python 3.12 与 PyTorch 2.8（CUDA 12.8）在单块 NVIDIA GeForce RTX 5070 Ti（16 GB 显存）上完成，核心超参数汇总于表~\ref{tab:hyperparams}。为客观度量工程实用价值，\textbf{所有逆向设计输出的二值单胞均重新代回精确 TMM 求解器计算真实衰减谱}，并以真实谱决定系数 $R^2$、平均绝对误差（MAE）及带隙交并比（Bandgap IoU，定义带隙二值掩码为 $\alpha(f)a > 0.05$）作为最终物理评判准则。
+
+\begin{table}[htbp]
+    \centering
+    \caption{实验软件环境与深度学习训练超参数配置}
+    \label{tab:hyperparams}
+    \begin{tabular}{ll}
+        \toprule
+        配置项 & 参数设定 \\
+        \midrule
+        计算平台与框架 & NVIDIA RTX 5070 Ti (16 GB), PyTorch 2.8.0+cu128, NumPy 2.x \\
+        正向模型优化器与调度 & AdamW ($\mathrm{lr}=2\times 10^{-3}$, weight decay $10^{-4}$), CosineAnnealingLR \\
+        正向模型训练轮次 / 批大小 & 90 epochs / batch size = 256, 固定随机种子 42 \\
+        Tandem-STE 训练配置 & 120 epochs, STE 温度指数退火 $\tau \in [1.5, 0.3]$, 冻结 \texttt{CNN-Dihedral} \\
+        Surrogate-GA / Tandem+GA & 种群 $P=128$, 精英 $16$, 变异率 $0.08$; 代数 $45$ (冷启动) / $30$ (热启动) \\
+        定制目标工程优化 (GA) & 种群 $P=512$, 代数 $60$, 目标频带覆盖奖赏与带外阻带惩罚联合目标 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\section{分析结果与讨论}
+
+\subsection{物理模型验证与 PWE-TMM 截断误差分析}
+
+在开展大规模数据生成前，首先对自编 TMM 求解器进行了严格的物理一致性检验：在全环氧树脂均匀介质极限下，TMM 计算得到的 $\frac{1}{2}\mathrm{Tr}(\mathbf{T})$ 与精确解析解 $\cos(2\pi f a / c_{L,\mathrm{Epoxy}})$ 的最大绝对误差仅为 $3.59\times 10^{-15}$，且检测到的带隙数量严格为 0；对随机 20 子层结构的幺模性检验显示 $\max|\det\mathbf{T}-1| = 9.24\times 10^{-14}$；循环移位与镜像反演下的最大迹偏差分别为 $2.31\times 10^{-14}$ 与 $1.78\times 10^{-14}$，均达到双精度浮点机器精度，充分证实了求解器实现与 $D_{20}$ 对称性的正确性。
+
+图~\ref{fig:dispersion_trans} 展示了经典 50\% 钢 / 50\% 环氧树脂二元声子晶体的精确 Bloch 能带结构、空间衰减常数谱及有限周期（$N = 5, 10, 20$）功率透射谱的对照验证。在 $0\text{--}250\ \mathrm{kHz}$ 内存在两条显著的 Bragg 带隙：第一带隙为 $[30.55,\ 123.02]\ \mathrm{kHz}$（带宽 $92.47\ \mathrm{kHz}$），第二带隙为 $[133.15,\ 238.00]\ \mathrm{kHz}$（带宽 $104.85\ \mathrm{kHz}$）。对照图~\ref{fig:dispersion_trans}(b) 与 (c) 可见，有限周期透射谱出现急剧跌落的频段与无限周期能带带隙的起止边界高度吻合；在第一带隙内部，当周期数从 $N=5$ 增至 $N=10$ 与 $N=20$ 时，带隙平均透射率分别由 $-82.5\ \mathrm{dB}$ 骤降至 $-147.3\ \mathrm{dB}$ 与 $-158.9\ \mathrm{dB}$，透射谷深随周期数 $N$ 呈指数增长，验证了 $\alpha(f)a$ 作为空间衰减物理度量的准确性。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig2_dispersion_trans.pdf}
+    \caption{经典二元钢/环氧树脂声子晶体（50\% 填充率）Bloch 能带结构、空间衰减常数与 $N=5, 10, 20$ 有限周期透射谱对照验证}
+    \label{fig:dispersion_trans}
+\end{figure}
+
+表~\ref{tab:pwe_vs_tmm} 与图~\ref{fig:pwe_conv} 进一步给出了 PWE 在不同截断阶数 $N_G$（平面波总数 $N_{\mathrm{pw}} = 2N_G+1$）下相对于精确 TMM 第一带隙解的收敛误差与单结构计算耗时。当 $N_{\mathrm{pw}} = 5$ 时，PWE 严重高估第一带隙上界，带隙宽度相对误差高达 89.03\%；随 $N_{\mathrm{pw}}$ 增至 21、51 与 121，带隙宽度误差单调收敛至 8.10\%、3.21\% 与 1.33\%，呈现出缓慢的 $O(1/N_G)$ 代数收敛特性。这源于钢与环氧树脂界面处弹性模量存在约 36 倍的阶跃突变，截断傅里叶级数在界面附近产生显著的 Gibbs 振荡\cite{cao2004convergence}。与此同时，由于矩阵本征值分解的 $O(N_{\mathrm{pw}}^3)$ 复杂度，当 $N_{\mathrm{pw}} = 121$ 时 PWE 单次求解耗时攀升至 $51.52\ \mathrm{ms}$，是精确 TMM（$0.265\ \mathrm{ms}$）的 \textbf{194 倍}，却仍残留 1.33\% 截断误差。因此，在一维多层声子晶体数据集构建与物理验证中采用向量化 TMM 具有压倒性的精度与效率优势。
+
+\begin{table}[htbp]
+    \centering
+    \caption{平面波展开法（PWE）不同截断阶数相对 TMM 精确解的收敛误差与耗时对比（经典二元晶胞）}
+    \label{tab:pwe_vs_tmm}
+    \begin{tabular}{ccccccc}
+        \toprule
+        方法 / 截断阶数 & 平面波数 $N_{\mathrm{pw}}$ & 第一带隙 (kHz) & 下界误差 (\%) & 上界误差 (\%) & 带宽误差 (\%) & 耗时 (ms) \\
+        \midrule
+        TMM（精确基准） & --- & $[30.55,\ 123.02]$ & 0.00 & 0.00 & 0.00 & 0.27 \\
+        PWE ($N_G=2$)  & 5   & $[35.39,\ 210.19]$ & 15.83 & 70.86 & 89.03 & 2.47 \\
+        PWE ($N_G=5$)  & 11  & $[32.52,\ 140.73]$ & 6.44  & 14.39 & 17.02 & 1.27 \\
+        PWE ($N_G=10$) & 21  & $[31.53,\ 131.49]$ & 3.21  & 6.88  & 8.10  & 2.24 \\
+        PWE ($N_G=15$) & 31  & $[31.20,\ 128.66]$ & 2.12  & 4.59  & 5.40  & 3.66 \\
+        PWE ($N_G=25$) & 51  & $[30.94,\ 126.38]$ & 1.27  & 2.73  & 3.21  & 10.59 \\
+        PWE ($N_G=40$) & 81  & $[30.79,\ 125.11]$ & 0.79  & 1.70  & 1.99  & 24.23 \\
+        PWE ($N_G=60$) & 121 & $[30.71,\ 124.41]$ & 0.53  & 1.13  & 1.33  & 51.52 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig3_pwe_convergence.pdf}
+    \caption{PWE 随平面波总数 $N_{\mathrm{pw}}$ 的带隙误差收敛曲线与相对 TMM 的单结构计算耗时对比}
+    \label{fig:pwe_conv}
+\end{figure}
+
+\subsection{去重数据集分布与正向代理模型消融分析}
+
+图~\ref{fig:dataset_stats} 展示了 12{,}000 组 $D_{20}$ 去重单胞在 $1\text{--}250\ \mathrm{kHz}$ 内的带隙统计特性。总带隙频率占比呈近似单峰分布，均值达 66.0\%、最高可达 83.6\%；从图~\ref{fig:dataset_stats}(b) 的最宽带隙中心频率与带宽散点图可见，高钢相填充率结构倾向于在较低频段打开宽带隙，而低填充率与多界面交替结构则能灵活调控中高频段的局部带隙分布，为后续逆向设计提供了覆盖广泛频域的丰富物理构型库。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.92\textwidth]{figures/fig4_dataset_stats.pdf}
+    \caption{12{,}000 组 $D_{20}$ 去重一维多层声子晶体数据集的带隙占比与最宽带隙分布统计}
+    \label{fig:dataset_stats}
+\end{figure}
+
+表~\ref{tab:forward_ablation} 与图~\ref{fig:forward_ablation} 给出了 4 种正向代理模型在 1{,}200 组独立测试集上的定量对比结果。从中可以得出三项关键结论：
+\begin{enumerate}
+    \item \textbf{物理对称性先验的决定性收益}：未利用空间结构的 \texttt{MLP} 在测试集上 $R^2$ 仅为 0.9040（$\mathrm{MAE} = 0.3378$），且在将输入单胞循环移位 7 个子层后预测结果发生高达 $0.214$ 的严重漂移；引入局部卷积的 \texttt{CNN-Zero} 将 $R^2$ 提升至 0.9745，但零填充破坏了周期边界连续性，循环平移误差仍有 $0.161$。当改为循环填充（\texttt{CNN-Circular}）后，测试集 MAE 骤降 47.3\%（$0.1579 \to 0.0832$），$R^2$ 跃升至 0.9927，循环平移误差降至单精度浮点机器零（$1.19\times 10^{-7}$）；进一步叠加镜像宇称对称化（\texttt{CNN-Dihedral}）后，不增加任何网络参数即达到最优精度（$R^2 = 0.9933$，$\mathrm{MAE} = 0.0795$，$\mathrm{RMSE} = 0.1540$）。
+    \item \textbf{超过 10 倍的小样本数据效率提升}：如图~\ref{fig:forward_ablation}(b) 的训练样本规模敏感性曲线所示，仅使用 10\% 训练数据（960 组样本）时，\texttt{CNN-Dihedral} 的测试集 $R^2$ 已高达 \textbf{0.9655}，大幅超越使用 100\% 全量训练数据（9{,}600 组样本）的 \texttt{MLP}（$R^2 = 0.9160$）。这表明将已知物理群对称性硬嵌入神经网络架构，相当于为模型提供了无噪声的 $40\times$ 隐式数据增强。
+    \item \textbf{GPU 批量推理加速}：相对于向量化 CPU-TMM（$8.91\ \mathrm{ms}/1000\text{ 结构}$），\texttt{CNN-Circular} 与 \texttt{CNN-Dihedral} 在 RTX 5070 Ti 上分别实现 $4.85\times$ 与 $2.50\times$ 批量推理加速；若与传统 PWE（$N_{\mathrm{pw}}=121$，约 $51{,}500\ \mathrm{ms}/1000\text{ 结构}$）相比，加速比则超过 \textbf{$1.4\times 10^4$ 倍}，且代理模型天然支持端到端反向传播求导。
+\end{enumerate}
+
+\begin{table}[htbp]
+    \centering
+    \caption{四种正向代理模型在 1{,}200 组独立测试集上的精度、对称不变性与推理耗时对比}
+    \label{tab:forward_ablation}
+    \begin{tabular}{lccccccc}
+        \toprule
+        模型架构 & 参数量 & 衰减谱 $R^2$ & MAE & RMSE & 带隙 IoU & 循环平移误差 & 推理耗时 (ms/1k) \\
+        \midrule
+        MLP           & 169{,}856 & 0.9040 & 0.3378 & 0.5833 & 0.8641 & $2.14\times 10^{-1}$ & 0.18 \\
+        CNN-Zero      & 446{,}080 & 0.9745 & 0.1579 & 0.3008 & 0.8840 & $1.61\times 10^{-1}$ & 1.66 \\
+        CNN-Circular  & 446{,}080 & 0.9927 & 0.0832 & 0.1605 & \textbf{0.8995} & $1.19\times 10^{-7}$ & 1.84 \\
+        CNN-Dihedral  & 446{,}080 & \textbf{0.9933} & \textbf{0.0795} & \textbf{0.1540} & 0.8961 & $\mathbf{1.12\times 10^{-7}}$ & 3.56 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig5_forward_ablation.pdf}
+    \caption{正向代理模型对称性消融对比、训练样本规模敏感性曲线及典型测试样本衰减谱预测对比}
+    \label{fig:forward_ablation}
+\end{figure}
+
+\subsection{逆向设计方法对比与精确物理回代验证}
+
+表~\ref{tab:inverse_comp} 与图~\ref{fig:inverse_comp} 汇总了 4 种逆向设计方法在 200 组测试集目标衰减谱上的\textbf{精确 TMM 物理回代验证}结果。可以看到：
+\begin{itemize}
+    \item \textbf{Direct-Inverse 发生严重坍缩}：回代 $R^2$ 仅为 0.3994，MAE 高达 0.9492，带隙 IoU 仅 0.7102。图~\ref{fig:inverse_comp}(b) 清晰显示，直接逆向网络设计的结构完全错失目标高频主带隙并产生了错误的中频通带。这印证了当单胞具有 $D_{20}$ 群对称性及多解非唯一性时，直接以结构标签监督回归会迫使网络输出多个合法解的“统计平均”，经二值化阈值截断后落入无效物理构型。
+    \item \textbf{Tandem-STE 有效突破非唯一性瓶颈}：通过冻结高精度 \texttt{CNN-Dihedral} 在物理谱空间计算损失，\texttt{Tandem-STE} 仅需单次前向传播（$<0.01\ \mathrm{ms}$/目标）即将回代 $R^2$ 由 0.3994 大幅提升至 0.7652（$+0.3658$），带隙 IoU 提升至 0.7919。但受限于离散二值变量的 STE 梯度近似误差，单步前向生成的构型在精细谱形上仍与最优解存在一定差距。
+    \item \textbf{Tandem+GA 混合框架实现精度与效率双赢}：冷启动 \texttt{Surrogate-GA} 将回代 $R^2$ 推高至 0.9820、MAE 降至 0.1013、带隙 IoU 达 0.9368，单目标耗时 $28.83\ \mathrm{ms}$；而采用 \texttt{Tandem-STE} 热启动的 \texttt{Tandem+GA} 混合框架在将单目标设计耗时缩短 \textbf{33.1\%}（降至 $19.29\ \mathrm{ms}$/目标）的同时，进一步取得最高的回代 $R^2$（\textbf{0.9823}）与带隙 IoU（\textbf{0.9397}）。如图~\ref{fig:inverse_comp}(b) 所示，\texttt{Tandem+GA} 反演结构的精确 TMM 衰减谱与目标曲线几乎完全重合。
+\end{itemize}
+
+\begin{table}[htbp]
+    \centering
+    \caption{四种逆向设计方法在 200 组独立测试目标上的精确 TMM 物理回代验证结果}
+    \label{tab:inverse_comp}
+    \begin{tabular}{lccccc}
+        \toprule
+        逆向设计方法 & 回代 $R^2$ & 回代 MAE & 回代 RMSE & 回代带隙 IoU & 单目标耗时 (ms) \\
+        \midrule
+        Direct-Inverse（直接逆向网络） & 0.3994 & 0.9492 & 1.4572 & 0.7102 & 0.02 \\
+        Tandem-STE（串联网络）        & 0.7652 & 0.5632 & 0.9111 & 0.7919 & $<0.01$ \\
+        Surrogate-GA（代理遗传算法）   & 0.9820 & \textbf{0.1013} & 0.2521 & 0.9368 & 28.83 \\
+        Tandem+GA（串联热启动混合）    & \textbf{0.9823} & 0.1037 & \textbf{0.2502} & \textbf{0.9397} & 19.29 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig6_inverse_comparison.pdf}
+    \caption{四种逆向设计框架在 200 组测试目标上的精确 TMM 物理回代指标对比与典型样本回代衰减谱}
+    \label{fig:inverse_comp}
+\end{figure}
+
+\subsection{定制工程带隙逆向设计案例验证}
+
+为了检验框架面向真实工程需求（仅给定目标阻带频率区间，无须预先知道完整衰减谱）的泛化设计能力，本文设定了 3 类典型超声隔振与滤波场景：Case 1 低频宽带隙 $[50, 95]\ \mathrm{kHz}$、Case 2 高频带隙 $[135, 185]\ \mathrm{kHz}$ 以及 Case 3 双带隙 $[50, 85] \cup [150, 185]\ \mathrm{kHz}$。优化结果经 2{,}000 频点精确 TMM 与 $N=10$ 有限周期透射谱回代验证，汇总于表~\ref{tab:custom_cases} 与图~\ref{fig:custom_cases}。
+
+\begin{table}[htbp]
+    \centering
+    \caption{三类定制工程目标带隙的逆向设计构型与精确 TMM / 有限周期透射谱验证结果}
+    \label{tab:custom_cases}
+    \begin{tabular}{llccc}
+        \toprule
+        设计案例 & 反演最优单胞编码 $\hat{\mathbf{s}}$（钢占比） & 目标覆盖率 & $N=10$ 目标区均值 & 耗时 (ms) \\
+        \midrule
+        Case 1: $[50, 95]\ \mathrm{kHz}$ & \texttt{11111111101001011111} (80\%) & 100.0\% & $-149.9\ \mathrm{dB}$ & 182.1 \\
+        Case 2: $[135, 185]\ \mathrm{kHz}$ & \texttt{10000001000000101010} (25\%) & 100.0\% & $-150.5\ \mathrm{dB}$ & 165.2 \\
+        Case 3: $[50, 85]\cup[150, 185]$ & \texttt{11111111111110101001} (80\%) & 100.0\% & $-147.4\ \mathrm{dB}$ & 166.8 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig7_custom_design_cases.pdf}
+    \caption{三类定制工程带隙逆向设计案例的精确 TMM 衰减谱、设计单胞构型（顶部色条）及 $N=10$ 有限周期透射谱验证}
+    \label{fig:custom_cases}
+\end{figure}
+
+由表~\ref{tab:custom_cases} 与图~\ref{fig:custom_cases} 可见，三类定制任务均在约 $0.17\ \mathrm{s}$ 内完成反演，且全部实现 \textbf{100.0\% 目标频带覆盖}，在 10 周期有限结构中的目标频段平均透射率均低于 $-147\ \mathrm{dB}$（能量衰减超过 14 个数量级）。更值得关注的是算法自发演化出的物理构型规律：Case 1 与 Case 3 为了在低频打开极宽带隙同时兼顾高阶带隙，自动演化出“厚钢块 + 局部微细钢/环氧交错层”的复合超晶胞结构（钢占比 80\%），利用厚层提供低频主 Bragg 散射、细层调制高阶共振；而 Case 2 为抑制低频阻带并精准锁定高频 $[135, 185]\ \mathrm{kHz}$ 区间，则自动选择以环氧树脂为基体并嵌入离散薄钢片（钢占比 25\%），体现了极强的物理合理性。
+
+\subsection{误差来源与局限性讨论}
+
+综合上述正演与逆向实验，本文框架的残余误差主要来源于四个方面：
+\begin{enumerate}
+    \item \textbf{高频相位灵敏度与陡峭带边误差}：从图~\ref{fig:forward_ablation}(c) 可观察到，代理模型在低频通带与宽带隙主峰处吻合极佳，但在高频窄通带/窄带隙切换边缘存在轻微平滑化偏差。这是因为在高频段子层电长度 $k_j h$ 增大，矩阵连乘后的三角函数振荡加剧，单一子层翻转即可引起带隙边缘显著漂移；
+    \item \textbf{二值离散化带来的 STE 梯度失配}：在 \texttt{Tandem-STE} 训练中，前向使用阶跃二值化而反向采用连续 Sigmoid 导数近似，导致最终二值构型偏离连续潜空间最优解，这也是纯 \texttt{Tandem-STE} 回代 $R^2$（0.7652）低于 \texttt{Tandem+GA}（0.9823）的根本原因；
+    \item \textbf{代理模型与真实物理间的微小外推偏差}：在遗传算法寻优后期，进化种群会向高适应度极端构型集中，若代理模型在局部存在微小高估，可能引导搜索出现约 $0.10$ 的残余回代 MAE；未来可在 GA 最后 1\textasciitilde2 代引入少量精确 TMM 精英重评（Active Verification）进一步将误差压低至零；
+    \item \textbf{物理模型理想化假设}：本文忽略了环氧树脂在高超声频段的黏弹性阻尼（复弹性模量）以及界面胶接层厚度影响；实际工程中材料阻尼虽会略微圆滑带边，但通常有助于进一步增强带隙内的波动能量耗散。
+\end{enumerate}
+
+\section{总结与展望}
+
+本文面向一维多层声子晶体弹性波带隙的快速正演计算与按需逆向设计问题，系统完成了经典波动理论建模、多物理数值基准验证、物理对称性深度学习代理建模与多框架逆向设计研究，主要结论如下：
+\begin{enumerate}
+    \item 建立了向量化 TMM 精确求解器与有限周期透射谱验证模型，严格通过了均匀介质极限（误差 $3.59\times 10^{-15}$）与矩阵幺模性（误差 $9.24\times 10^{-14}$）检验。与 PWE 的系统对比表明，在钢/环氧高阻抗比介质中，PWE 即使取 121 个平面波仍残留 1.33\% 带宽误差且耗时为 TMM 的 194 倍，证实了 TMM 作为一维精确数据引擎的优越性。
+    \item 揭示了一维多层周期单胞的二面体群 $D_{20}$ 不变性，基于规范代表元构建了 12{,}000 组零泄露数据集，并提出融合循环填充与镜像对称化的 \texttt{CNN-Dihedral} 正向代理模型。该模型在测试集上取得 $R^2 = 0.9933$、$\mathrm{MAE} = 0.0795$ 及机器零级循环平移不变性（$1.12\times 10^{-7}$），仅用 10\% 训练数据即超越全量数据 MLP。
+    \item 验证了直接逆向网络在 $D_{20}$ 对称多解空间中的平均坍缩现象（回代 $R^2 = 0.3994$），而所提出的 \texttt{Tandem+GA} 混合框架在 200 组独立测试目标上将精确 TMM 回代 $R^2$ 与带隙 IoU 分别提升至 0.9823 与 0.9397，较冷启动代理遗传算法提速 33.1\%，并在低频、高频及双带隙三类定制工程案例中均实现了 100\% 目标覆盖与优于 $-147\ \mathrm{dB}$ 的十周期透射衰减。
+\end{enumerate}
+
+未来研究可沿三个方向进一步拓展：其一，将本文的群对称性神经网络思想推广至二维/三维周期声子晶体（如 $C_{4v}$、$C_{6v}$ 晶格对称群与图神经网络/等变卷积），并与有限元法耦合求解纵横波耦合（P-SV 波）及 Lamb 波导带隙问题；其二，引入黏弹性阻尼、压电分流电路与局域共振单元，开展宽频可调谐弹性超材料的多物理场逆向设计；其三，结合 3D 打印或精密层压制备样件开展超声透射实验，完成“理论建模—AI 设计—实验测试”的全链条工程闭环。
+
+%%-----------------------参考文献--------------------%%
+\newpage
+\reference
+
+\end{document}
